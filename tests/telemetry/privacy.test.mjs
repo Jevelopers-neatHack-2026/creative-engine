@@ -112,32 +112,27 @@ test("plus-bearing Basic credentials stay private across encoded spellings and p
         ["full", encodeURIComponent(`Basic ${token}`)],
         ["full-nested", encodeURIComponent(encodeURIComponent(`Basic ${token}`))],
       ]) {
-        for (const placement of ["customer", "artistic", "source-uri", "key"]) {
-          credentialInputs.push({ alphabet: credentials, unpadded, encoding, placement, value });
-        }
+        credentialInputs.push({ alphabet: credentials, unpadded, encoding, value });
       }
     }
   }
 
-  for (const item of credentialInputs) {
-    let record;
-    if (item.placement === "customer") {
-      record = { customer_preferences: [{ preference_id: "pref-1", value: item.value }] };
-    } else if (item.placement === "artistic") {
-      record = { artistic_intent: [{ interpretation_id: "intent-1", text: item.value }] };
-    } else if (item.placement === "source-uri") {
-      record = { source_identity: [{ source_id: "source-1", uri: item.value }] };
-    } else {
-      record = { preferences: { items: [{ [item.value]: "safe" }] } };
-    }
+  for (const { alphabet, unpadded, encoding, value } of credentialInputs) {
+    const label = `${alphabet} ${unpadded ? "unpadded" : "padded"} ${encoding}`;
+    assert.equal(containsSensitivePublicText(value), true, label);
+    assert.throws(() => assertSafePublicIdentifier(value), TelemetryPrivacyError, label);
 
-    assert.equal(containsSensitivePublicText(item.value), true,
-      `${item.alphabet} ${item.unpadded ? "unpadded" : "padded"} ${item.encoding} ${item.placement}`);
-    const projected = projectPublicTelemetry(record);
-    assert.equal(JSON.stringify(projected.value).includes(item.value), false,
-      `${item.alphabet} ${item.unpadded ? "unpadded" : "padded"} ${item.encoding} ${item.placement}`);
-    assert.equal(JSON.stringify(projected.redactions).includes(item.value), false);
-    assert.throws(() => assertSafePublicIdentifier(item.value), TelemetryPrivacyError);
+    const placements = {
+      customer: { customer_preferences: [{ preference_id: "pref-1", value }] },
+      artistic: { artistic_intent: [{ interpretation_id: "intent-1", text: value }] },
+      "source-uri": { source_identity: [{ source_id: "source-1", uri: value }] },
+      key: { preferences: { items: [{ [value]: "safe" }] } },
+    };
+    for (const [placement, record] of Object.entries(placements)) {
+      const projected = projectPublicTelemetry(record);
+      assert.equal(JSON.stringify(projected.value).includes(value), false, `${label} ${placement}`);
+      assert.equal(JSON.stringify(projected.redactions).includes(value), false, `${label} ${placement}`);
+    }
   }
 
   const benign = [
