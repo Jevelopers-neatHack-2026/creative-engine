@@ -12,36 +12,9 @@ import { evaluateAcceptanceRecord } from "../../scripts/acceptance-gate.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
-test("canonical owner acceptance gate reports missing C01 and C02 agreements as failures", async () => {
+test("canonical owner acceptance gate reports the missing agreements for each target", async () => {
   const agreements = JSON.parse(await readFile(new URL("../../docs/contracts/canonical-owner-agreements.json", import.meta.url), "utf8"));
   assert.equal(agreements.proposal_state, "pending_external_owner_agreement");
-  const decision = spawnSync(process.execPath, ["scripts/acceptance-gate.mjs", "decision-contract"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  assert.equal(decision.status, 2);
-  assert.match(decision.stderr, /Acceptance blocked: missing or unverified canonical owner agreement evidence/);
-  assert.match(decision.stderr, /shared_contracts_decision_port/);
-  assert.match(decision.stderr, /harness_decision_port_consumer/);
-  assert.match(decision.stderr, /harness_jev_transport_owner/);
-
-  const creative = spawnSync(process.execPath, ["scripts/acceptance-gate.mjs", "contracts"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  assert.equal(creative.status, 2);
-  assert.match(creative.stderr, /shared_contracts_creative_schemas/);
-  assert.match(creative.stderr, /event_intelligence_producer/);
-  assert.match(creative.stderr, /trusted_project_membership/);
-
-  const api = spawnSync(process.execPath, ["scripts/acceptance-gate.mjs", "api"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  assert.equal(api.status, 2);
-  assert.match(api.stderr, /shared_contracts_creative_schemas/);
-  assert.match(api.stderr, /event_intelligence_producer/);
-  assert.match(api.stderr, /trusted_project_membership/);
 
   const controls = spawnSync(process.execPath, ["scripts/acceptance-gate.mjs", "controls"], {
     cwd: root,
@@ -94,7 +67,14 @@ test("canonical owner acceptance gate reports missing C01 and C02 agreements as 
   assert.ok(inspectionGate.missing_owner_evidence.includes("finance_metering_budget_protocol"));
   assert.ok(inspectionGate.external_gates.some((item) => /Q01 held-out corpus/.test(item)));
 
+  const creativeOwnerIds = [
+    "shared_contracts_creative_schemas", "event_intelligence_producer",
+    "trusted_project_membership", "creative_controls_consumer",
+  ];
   for (const [target, expectedIds] of [
+    ["decision-contract", ["shared_contracts_decision_port", "harness_decision_port_consumer", "harness_jev_transport_owner"]],
+    ["contracts", creativeOwnerIds],
+    ["api", creativeOwnerIds],
     ["metering-contract", ["finance_metering_budget_protocol", "shared_contracts_usage_budget_schemas"]],
     ["handoff-contract", ["product_approval_protocol_and_consumer", "production_artwork_handoff", "shared_contracts_approval_handoff_schemas"]],
     ["versions", ["shared_contracts_creative_schemas", "event_intelligence_producer", "trusted_project_membership",
@@ -106,7 +86,8 @@ test("canonical owner acceptance gate reports missing C01 and C02 agreements as 
     });
     assert.equal(result.status, 2, `${target} must fail while external approvals are absent`);
     assert.match(result.stderr, /Acceptance blocked: missing or unverified canonical owner agreement evidence/);
-    for (const id of expectedIds) assert.match(result.stderr, new RegExp(id));
+    const missingIds = Array.from(result.stderr.matchAll(/^- (\S+) \(/gm), ([, id]) => id);
+    assert.deepEqual(missingIds.toSorted(), expectedIds.toSorted(), `${target} must identify every missing agreement`);
   }
 
   const telemetry = spawnSync(process.execPath, ["scripts/acceptance-gate.mjs", "creative-metering"], {
